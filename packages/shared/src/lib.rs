@@ -1,10 +1,11 @@
-//! Types shared by the web and iOS clients. No server-only dependencies here:
-//! this crate is compiled for wasm32 and iOS too.
+//! Types shared by the server-free crates (`client`, `ui`): the JSON bodies of
+//! the API (`openapi/openapi.yaml`) and the form validation that runs before a
+//! request is sent. No server-only dependencies: this crate is compiled for
+//! wasm32 too.
 
-use serde::{Deserialize, Serialize};
+mod task;
+pub mod validation;
 
-/// Body of `GET /api/health`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Health {
-    pub status: String,
-}
+pub use task::{
+    CreateTask, ErrorBody, Health, Task, TaskPriority, TaskStatus, UpdateTask, ValidationIssue,
+};

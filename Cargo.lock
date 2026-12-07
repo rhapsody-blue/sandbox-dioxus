@@ -763,6 +763,8 @@ dependencies = [
  "reqwest 0.13.5",
  "serde",
  "shared",
+ "test-server",
+ "tokio",
 ]
 
 [[package]]
@@ -4710,6 +4712,7 @@ name = "shared"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -5131,6 +5134,17 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "test-server"
+version = "0.1.0"
+dependencies = [
+ "api",
+ "axum",
+ "toasty",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -6058,7 +6072,11 @@ version = "0.1.0"
 dependencies = [
  "client",
  "dioxus",
+ "dioxus-ssr",
+ "futures-channel",
  "shared",
+ "test-server",
+ "tokio",
 ]
 
 [[package]]

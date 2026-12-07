@@ -2,7 +2,7 @@
 
 A task management demo built with [Dioxus](https://dioxuslabs.com) 0.7 fullstack: one Rust workspace serves the web pages (server-side rendered, then hydrated by a wasm client) and a public JSON API under `/api` from the same origin.
 
-Work in progress (see the roadmap in `AGENTS.md`). An iOS build was tried and set aside: with Dioxus 0.7 and the iOS 27 SDK the app crashes at launch. See [docs/ios.md](docs/ios.md) for the details and the options.
+Screens: task list, create, detail, edit, and delete with a confirmation dialog (the same features as the other task sandboxes). Remaining work is in the roadmap in `AGENTS.md`. An iOS build was tried and set aside: with Dioxus 0.7 and the iOS 27 SDK the app crashes at launch. See [docs/ios.md](docs/ios.md) for the details and the options.
 
 ## Requirements
 
@@ -16,7 +16,7 @@ docker compose up --build
 
 | URL | What |
 | --- | --- |
-| <http://localhost:3008> | Web app (`dx serve`; rebuilds and hot-reloads on source changes) |
+| <http://localhost:3008> | Web app (`dx serve`; rebuilds and hot-reloads on source changes). Run `make seed` (below) for sample tasks |
 | <http://localhost:3008/api/tasks> | JSON API (`/api/health`, `/api/tasks`), served by the same server |
 | <http://localhost:8084> | Swagger UI for `openapi/openapi.yaml` ("Try it out" goes through its own `/api` proxy) |
 | `localhost:5439` | PostgreSQL (`postgres` / `postgres`, database `sandbox_dioxus_development`) |

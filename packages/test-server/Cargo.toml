@@ -1,0 +1,17 @@
+[package]
+name = "test-server"
+description = "Starts the API on a random port with a fresh database, for the client and ui tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+api = { workspace = true }
+axum = { workspace = true }
+toasty = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true

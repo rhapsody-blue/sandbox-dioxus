@@ -75,7 +75,9 @@ mod tests {
 
     #[tokio::test]
     async fn unknown_pages_render_the_not_found_page() {
-        let (_status, content_type, body) = get("/no/such/page").await;
+        let (status, content_type, body) = get("/no/such/page").await;
+        // `ui`'s NotFound page sets the status during server rendering.
+        assert_eq!(status, StatusCode::NOT_FOUND);
         assert!(content_type.is_some_and(|value| value.starts_with("text/html")));
         assert!(body.contains("Page not found"), "body: {body}");
     }

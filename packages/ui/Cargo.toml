@@ -8,11 +8,18 @@ publish.workspace = true
 [dependencies]
 client = { workspace = true }
 dioxus = { workspace = true, features = ["router"] }
+futures-channel = { workspace = true }
 shared = { workspace = true }
+
+[dev-dependencies]
+dioxus-ssr = { workspace = true }
+test-server = { workspace = true }
+tokio = { workspace = true }
 
 [features]
 default = []
-server = ["dioxus/server"]
+# `fullstack` gives access to the response status during server rendering.
+server = ["dioxus/server", "dioxus/fullstack"]
 
 [lints]
 workspace = true

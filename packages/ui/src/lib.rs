@@ -1,6 +1,5 @@
-//! UI shared by the web and iOS apps: routes, layout, pages, and components.
-//! The platform crates (`web`, `mobile`) only launch [`App`] and provide the
-//! [`client::ApiClient`] context.
+//! The web app's UI: routes, layout, pages, and components. `web` launches
+//! [`App`] and provides the [`client::ApiClient`] context.
 
 mod app;
 pub mod classes;

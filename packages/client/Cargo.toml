@@ -10,5 +10,9 @@ reqwest = { workspace = true }
 serde = { workspace = true }
 shared = { workspace = true }
 
+[dev-dependencies]
+test-server = { workspace = true }
+tokio = { workspace = true }
+
 [lints]
 workspace = true

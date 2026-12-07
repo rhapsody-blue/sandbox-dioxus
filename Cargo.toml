@@ -6,6 +6,7 @@ members = [
     "packages/client",
     "packages/ui",
     "packages/web",
+    "packages/test-server",
 ]
 
 [workspace.package]
@@ -22,8 +23,11 @@ api = { path = "packages/api" }
 shared = { path = "packages/shared" }
 client = { path = "packages/client" }
 ui = { path = "packages/ui", default-features = false }
+test-server = { path = "packages/test-server" }
 
 anyhow = "1.0.105"
+dioxus-ssr = "=0.7.10"
+futures-channel = "0.3.34"
 axum = "0.8.9"
 http-body-util = "0.1"
 jiff = { version = "0.2", features = ["serde"] }

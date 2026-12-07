@@ -23,7 +23,7 @@ Where things come from:
 | 0 | Workspace scaffold, Docker dev environment, layout shell, placeholder `/api/health`, capability checks | Done |
 | 1 | `docs/ios.md`: why the iOS app was set aside with the current versions | Done |
 | 2 | Copy the `api` crate from `sandbox-swift-axum` and serve it from the Dioxus server | Done |
-| 3 | CRUD screens (`shared`, `client`, `ui`) and tests | |
+| 3 | CRUD screens (`shared`, `client`, `ui`) and tests | Done |
 | 4 | Quality checks (fmt, clippy for native and wasm, dependency audit), release build, docs | |
 | 5 (later) | Authentication (from `sandbox-swift-axum` commit `03654e6`) | |
 
@@ -56,10 +56,11 @@ Out of scope: the iOS app (see [docs/ios.md](docs/ios.md): Dioxus 0.7 mobile cra
 ```
 packages/
   api      axum + Toasty JSON API (server only), copied from sandbox-swift-axum
-  shared   types shared by the server-free crates (Health for now; Task, statuses, client-side validation in Phase 3)
+  shared   API request / response types, task statuses and labels, client-side validation (server-free, also built for wasm)
   client   reqwest-based typed client for /api (fetch in the browser), ApiError
-  ui       routes, layout, pages, components, Tailwind class sets
+  ui       routes, layout, pages, components, confirmation dialog, Tailwind class sets
   web      the Dioxus fullstack app: launches the wasm client, or (feature `server`) serves the pages plus the API router
+  test-server  test helper (dev-dependency of client and ui): the api router on a random port with a fresh database
 ```
 
 - Why plain axum routes and no server functions: the API is a public JSON API with the exact contract of `sandbox-swift-axum` (status codes, error bodies), callable by curl, Swagger UI, or other clients. The UI calls it through `client` like any other client.
@@ -70,7 +71,13 @@ packages/
   - `App` provides the `ApiClient` context (base URL: the page's origin in the browser; `http://127.0.0.1:$PORT` during server rendering) and renders `ui::App`.
 - `web/src/server.rs`: `api_router()` reads `api::config::Config` (only `DATABASE_URL` matters here; Dioxus picks the address and port), connects, applies migrations, and returns `api::app::router`. It does not call `api::logging::init`: Dioxus installs its own `tracing` subscriber first, and a second global subscriber panics. API logs (Toasty, `TraceLayer`) therefore go through the Dioxus logger as plain text, not JSON lines.
   - Its tests build the same merged router with `tower::ServiceExt::oneshot`: `/api` routes and the JSON 404 for unknown `/api` paths win over the Dioxus catch-all, and pages are still server-rendered.
-- `ui/src/routes.rs`: `Route` (`/` inside `AppLayout`, a catch-all `NotFound` without the layout). The catch-all makes route parsing infallible, so the code that `#[derive(Routable)]` generates for parse errors is unreachable; the module allows `unreachable_code` for that.
+- `shared`:
+  - `Task`, `TaskStatus` (API values `TODO` / `IN_PROGRESS` / `DONE`, labels "To do" / "In progress" / "Done"), `TaskPriority` (not shown), `CreateTask`, `UpdateTask` (partial; `description: Some(None)` sends `null`), `ValidationIssue`, `ErrorBody`, `Health`. Timestamps stay strings: the UI does not show them.
+  - `validation`: `TaskFormValues` with `validate()` (the API's rules and messages: trimmed, required title of at most 200 characters, description of at most 2000, counted in characters), `to_create()` (a blank description is left out) and `to_update()` (a blank description is sent as `null`), and `messages_for(issues, field)`.
+- `client`: `ApiClient` with `list_tasks`, `get_task`, `create_task`, `update_task`, `delete_task`, `health`. `ApiError` classifies failures: `NotFound` (any 404), `Validation(issues)` (400 with issues), `Http { status, message }` (other statuses, such as 400 "Malformed JSON" or 500), `Transport`, `Decoding`. Task ids come from the page URL, so they are percent-encoded as one path segment.
+- `ui/src/routes.rs`: `Route`: `/` (`TaskList`), `/tasks/new` (`NewTask`), `/tasks/:id` (`TaskDetail`), `/tasks/:id/edit` (`EditTask`) inside `AppLayout`, and a catch-all `NotFound` without the layout. The catch-all makes route parsing infallible, so the code that `#[derive(Routable)]` generates for parse errors is unreachable; the module allows `unreachable_code` for that.
+- `ui/src/pages/`: one component per route, ported from `sandbox-go-nuxtjs` `pages/`. `ui/src/components/`: `page.rs` (`PageTitle`, `PageContent`, `PageHeader`, `BackLink`), `feedback.rs` (`AlertMessage`, `ErrorMessage` with optional Retry, `LoadingState`), `tasks.rs` (`StatusBadge`, `TaskRow`, `DeleteTaskButton`, `TaskForm`, `TaskNotFound`), `confirm.rs`, `layout.rs`, `icons.rs`.
+- Page titles: each page renders `PageTitle` ("<page> | Task Manager", or "Task Manager" for the list and while loading), like the `titleTemplate` of `sandbox-go-nuxtjs`.
 - `ui/src/classes.rs`: button / field / card class sets ported from `sandbox-go-nuxtjs` `utils/ui.ts`. There is no tailwind-merge: pick a variant or size instead of passing conflicting classes. Tailwind scans the Rust sources, so every class must appear as a complete literal.
 - `ui/src/components/icons.rs`: the few lucide icons as inline SVG (no icon crate).
 
@@ -131,8 +138,23 @@ Toasty (`=0.11.0`, features `postgresql`, `migration`, `jiff`) is the ORM. It is
 ## Data loading and rendering
 
 - Pages load data with `use_resource` and the `ApiClient`. During server rendering the resource is still pending, so the HTML shows the loading state; after hydration the browser fetches the data (the same behavior as the `sandbox-go-nuxtjs` SPA). There are no hydration mismatches because the first client render is also the pending state.
+  - Detail and edit pages wrap the closure in `use_reactive!(|id| ...)`, so a change of the `id` prop refetches.
+  - Retry and the refresh after a delete call `resource.restart()`. The previous value stays until the new one arrives, so the list does not flash, and `resource.pending()` drives "Retrying…".
+  - `ApiError::NotFound` renders `TaskNotFound` (inside the layout); any other error renders `ErrorMessage` with Retry.
 - In development the wasm bundle takes a few seconds to load and hydrate.
-- `document::eval` can call `showModal()` / `close()` on a `<dialog>` (checked in Phase 0); the confirmation dialog in Phase 3 relies on it.
+
+## Forms and actions
+
+- `TaskForm` serves both create (no `task`) and edit. It validates with `shared::validation` first, then sends the request itself and navigates to the task. API validation issues (400) are shown on the fields by `path`; other errors show the generic alert. On edit, a 404 calls `onmissing` and the page switches to "Task not found." (the task was deleted meanwhile).
+- Invalid fields get `aria-invalid="true"` and `aria-describedby="task_<field>_error"`. The submit button is disabled while saving. The form has `novalidate` and calls `prevent_default()` on submit.
+- Deleting: `DeleteTaskButton` awaits `Confirm::request(message)` and then calls `onconfirm`; the page performs the delete. A 404 on delete counts as done (already gone). Failures show "The task could not be deleted. Please try again.".
+- Confirmation dialog (`components/confirm.rs`): `AppLayout` provides one `Confirm` context (a `Signal` holding the pending request with a `futures-channel` oneshot sender) and renders the one `<dialog>`. An effect calls `showModal()` / `close()` through `document::eval`, since Dioxus has no element method bindings. Escape fires `cancel` (`oncancel`), which answers `false`. A newer request drops the older sender, which resolves the older one to `false`.
+
+## Tests
+
+- `docker compose --profile test run --rm test` runs everything: `api` (copied tests), `shared` (validation, JSON shapes), `client` (against a real HTTP server from `test-server`), `ui` (pages rendered with `dioxus-ssr`), and `web` (the merged router).
+- `ui/tests/pages.rs`: a harness component provides a `MemoryHistory` at the page's path and an `ApiClient` for a `test-server`, renders `ui::App` in a `VirtualDom`, and polls `wait_for_work()` until the data has loaded. It covers the empty list, rows, detail, missing tasks, both forms, and the unknown route. It cannot click: interaction (validation messages after submit, the dialog) is covered by the `shared` tests and checked in the browser.
+- dioxus-ssr escapes `<` as `&#60;`, and the class lists contain `aria-invalid:` variants: assert on `aria-invalid="` when checking attributes.
 
 ## Styling
 
@@ -142,6 +164,7 @@ Toasty (`=0.11.0`, features `postgresql`, `migration`, `jiff`) is the ORM. It is
 
 ## Known behavior to revisit
 
-- Unknown page paths render "Page not found" with HTTP status 200 (server rendering does not set 404 yet).
+- Unknown page paths return HTTP 404: `NotFound` calls `FullstackContext::commit_http_status` during server rendering (feature `ui/server`, which enables `dioxus/fullstack`). Missing task ids return 200, because their data (and so the 404 from the API) only arrives in the browser.
+
 - `access-control-allow-origin: *` on responses through port 3008 comes from dx's development proxy, not from the app: the app server behind it (and the API's own router) sets no CORS headers. Nothing to change; a production build served without dx sends none.
 - The wasm build pulls in `axum` and `tokio` (with `rt`) through `dioxus-fullstack` itself, not through this workspace's crates. Server-only crates of this workspace (`api`, Toasty) must stay out of the wasm dependency tree: check with `cargo tree -p web --features web --target wasm32-unknown-unknown`.
