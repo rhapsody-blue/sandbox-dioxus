@@ -22,7 +22,7 @@ Where things come from:
 | --- | --- | --- |
 | 0 | Workspace scaffold, Docker dev environment, layout shell, placeholder `/api/health`, capability checks | Done |
 | 1 | `docs/ios.md`: why the iOS app was set aside with the current versions | Done |
-| 2 | Copy the `api` crate from `sandbox-swift-axum` and serve it from the Dioxus server | |
+| 2 | Copy the `api` crate from `sandbox-swift-axum` and serve it from the Dioxus server | Done |
 | 3 | CRUD screens (`shared`, `client`, `ui`) and tests | |
 | 4 | Quality checks (fmt, clippy for native and wasm, dependency audit), release build, docs | |
 | 5 (later) | Authentication (from `sandbox-swift-axum` commit `03654e6`) | |
@@ -37,34 +37,96 @@ Out of scope: the iOS app (see [docs/ios.md](docs/ios.md): Dioxus 0.7 mobile cra
   - `DX_VERSION` must equal the `dioxus` crate version (`=0.7.10` in `Cargo.toml`). dx 0.7.11 exists, but with the 0.7.10 crates it prints "dx and dioxus versions are incompatible" as an error on every run. dx also prints "A new dx version is available"; ignore it rather than running `dx self-update`.
 - Compose services:
   - `web`: `dx serve --package web --platform web --addr 0.0.0.0 --port 3008`. dx builds the server binary and the wasm client, serves both on port 3008 (its dev server proxies to the app server inside the container), and rebuilds or hot-reloads on file changes. File watching works through the macOS bind mount.
-  - `postgres`: PostgreSQL 17, host port 5439, database `sandbox_dioxus_development`. Not used by the code until Phase 2.
+  - `postgres`: PostgreSQL 17, host port 5439, database `sandbox_dioxus_development` (`DATABASE_URL` of `web`). The server applies pending migrations at startup.
   - `postgres-test` (profile `test`): throwaway database server on tmpfs, no host port (tests run in a container).
+  - `test` (profile `test`): `cargo test --workspace --features web/server` against `postgres-test` (`TEST_DATABASE_URL`). Extra arguments replace the default ones, e.g. `docker compose --profile test run --rm test -p api`.
+    - `DIOXUS_PUBLIC_PATH=/opt/dioxus-test-public`: the Dioxus server reads its static files from a `public` directory next to the executable (where dx puts the bundle) or from this variable, and panics when the directory is missing. Tests run outside dx, so `Dockerfile.dev` creates this empty directory for them.
   - `openapi`: Swagger UI on host port 8084. Its nginx template (`docker/openapi.conf.template`, from `sandbox-swift-axum`) proxies `/api/` to `web:3008`. The `openapi/` directory is mounted, not the file, so an editor replacing `openapi.yaml` is picked up.
 - Named volumes: `cargo_registry`, `cargo_git`, `target` (`/app/target`; keeps build output out of the slow bind mount), `dx_tools` (`/root/.local/share/.dx`: the wasm-bindgen, esbuild, and Tailwind CLI binaries dx downloads on first use), `postgres_data`.
-- `Makefile`: commands that run inside the container (`docker compose run --rm --no-deps web make <target>`): `check-targets` (cargo check for the native crates, the server build, and the wasm client), `fmt` (`cargo fmt` + `dx fmt`).
+- `Makefile`: commands that run inside the container (`docker compose run --rm --no-deps web make <target>`; drop `--no-deps` for the targets that need the database):
+  - `check-targets`: cargo check for the native crates, the server build, and the wasm client.
+  - `fmt`: `cargo fmt` + `dx fmt`.
+  - `test`: what the `test` service runs (needs `TEST_DATABASE_URL`).
+  - `api`: the API alone (`cargo run -p api`, port 3009, no pages); useful to check that the crate still works on its own.
+  - `seed`: the sample tasks (`api/src/bin/seed.rs`; skips titles that exist).
+  - `migration NAME=<name>`: Toasty's migration generator (see Migrations).
 
 ## Workspace structure
 
 ```
 packages/
+  api      axum + Toasty JSON API (server only), copied from sandbox-swift-axum
   shared   types shared by the server-free crates (Health for now; Task, statuses, client-side validation in Phase 3)
   client   reqwest-based typed client for /api (fetch in the browser), ApiError
   ui       routes, layout, pages, components, Tailwind class sets
   web      the Dioxus fullstack app: launches the wasm client, or (feature `server`) serves the pages plus the API router
 ```
 
-`api` (Phase 2) joins as a server-only crate.
-
 - Why plain axum routes and no server functions: the API is a public JSON API with the exact contract of `sandbox-swift-axum` (status codes, error bodies), callable by curl, Swagger UI, or other clients. The UI calls it through `client` like any other client.
 - Why `shared` / `client` are separate from `ui`: their integration tests run natively without a browser, and they can be reused by later clients.
 - `web/src/main.rs`:
-  - feature `server`: `dioxus::serve(|| async { Ok(dioxus::server::router(App).merge(server::api_router())) })`. `dioxus::server::router` sets up SSR, assets, and dev tooling; the API routes are merged into the same axum `Router`.
+  - feature `server`: `dioxus::serve(|| async { Ok(dioxus::server::router(App).merge(server::api_router().await?)) })`. `dioxus::server::router` sets up SSR, assets, and dev tooling; the API routes are merged into the same axum `Router`. Only `web`'s `server` feature depends on `api`, so the wasm client never compiles it.
   - otherwise: `dioxus::launch(App)` (the wasm client).
   - `App` provides the `ApiClient` context (base URL: the page's origin in the browser; `http://127.0.0.1:$PORT` during server rendering) and renders `ui::App`.
-- `web/src/server.rs`: placeholder `/api/health`, replaced by the `api` crate in Phase 2.
+- `web/src/server.rs`: `api_router()` reads `api::config::Config` (only `DATABASE_URL` matters here; Dioxus picks the address and port), connects, applies migrations, and returns `api::app::router`. It does not call `api::logging::init`: Dioxus installs its own `tracing` subscriber first, and a second global subscriber panics. API logs (Toasty, `TraceLayer`) therefore go through the Dioxus logger as plain text, not JSON lines.
+  - Its tests build the same merged router with `tower::ServiceExt::oneshot`: `/api` routes and the JSON 404 for unknown `/api` paths win over the Dioxus catch-all, and pages are still server-rendered.
 - `ui/src/routes.rs`: `Route` (`/` inside `AppLayout`, a catch-all `NotFound` without the layout). The catch-all makes route parsing infallible, so the code that `#[derive(Routable)]` generates for parse errors is unreachable; the module allows `unreachable_code` for that.
 - `ui/src/classes.rs`: button / field / card class sets ported from `sandbox-go-nuxtjs` `utils/ui.ts`. There is no tailwind-merge: pick a variant or size instead of passing conflicting classes. Tailwind scans the Rust sources, so every class must appear as a complete literal.
 - `ui/src/components/icons.rs`: the few lucide icons as inline SVG (no icon crate).
+
+## API (`packages/api`)
+
+Copied from `sandbox-swift-axum`'s `api/` at commit `ab192b3` (`git archive ab192b3 api`); see its AGENTS.md for the full description. In short:
+
+- `app.rs` (`router(AppState)`: `/api/health`, `/api/tasks`, JSON 404, request ID and trace layers), `config.rs`, `state.rs` (`AppState { db }`), `db.rs` (models, `connect`, embedded `MIGRATIONS`, `migrate`), `error.rs` (`AppError` and the JSON error bodies), `json.rs` (`JsonBody`), `tasks/` (model, validation, response, handlers, routes), `logging.rs`, `main.rs` (standalone server).
+- The contract is `openapi/openapi.yaml`: `GET/POST /api/tasks`, `GET/PUT/DELETE /api/tasks/{id}` (update is `PUT` with a partial body), 400 `{ error, issues }` for validation, 404 "Task not found" (also for non-UUID ids).
+- `tests/`: `TestApp::new()` creates a fresh `test_<uuid>` database on `postgres-test` per test, so tests run in parallel without cleanup. `toasty_capabilities.rs` pins the Toasty behavior the API relies on.
+
+Changes from the copy (keep them small, so later copies from `sandbox-swift-axum`, such as authentication, apply cleanly):
+
+- `Cargo.toml`: dependencies from `[workspace.dependencies]`, `[lints] workspace = true`, `default-run = "api"`. No own `Cargo.lock` or `Dockerfile.dev`.
+- `app.rs`: the JSON 404 fallback is set on the `/api` router, not on the outer one. Merged into the Dioxus router, an outer fallback would take over every page path; this way only unknown `/api/*` paths get the JSON 404, and page paths fall through to Dioxus.
+- `config.rs`: default `PORT` 3009 (the standalone server; 3008 is the web app).
+- `logging.rs`: service name `sandbox-dioxus-api`, and a note that `web` does not call `init`.
+- `bin/toasty.rs`: the migration directory is resolved from `CARGO_MANIFEST_DIR`, so the CLI works from the workspace root.
+- `bin/seed.rs` (new): the three sample tasks of the other sandboxes, adapted from `bin/users.rs seed` at `03654e6` without owners.
+
+## Toasty
+
+From `sandbox-swift-axum`'s AGENTS.md (`ab192b3`), with paths and commands adapted. Rows that mention users, owners, or refresh tokens describe what the later authentication phase uses.
+
+Toasty (`=0.11.0`, features `postgresql`, `migration`, `jiff`) is the ORM. It is pre-1.0 and its minor releases break APIs, so the version is pinned exactly. Upgrade it in a dedicated change and run `tests/toasty_capabilities.rs` first.
+
+`tests/toasty_capabilities.rs` pins down what the API relies on (Phase 0 spike, all verified on PostgreSQL 17):
+
+| Capability | Result | How we use it |
+| --- | --- | --- |
+| UUID primary keys | `#[key] #[auto] id: toasty::stmt::Uuid` generates UUID v7 in the app (`UUID` column) | All tables |
+| Timestamps | `#[auto] created_at` / `updated_at: jiff::Timestamp` become `TIMESTAMPTZ(6)`; `updated_at` is refreshed on every update; jiff serializes RFC 3339 with `Z` | Task / user timestamps |
+| String enums | `#[derive(toasty::Embed)]` with `#[column(rename_all = "SCREAMING_SNAKE_CASE", type = varchar(20))]` on the enum stores `TODO` / `IN_PROGRESS` / `DONE` in a `VARCHAR(20)` column, not a PostgreSQL enum type | `Task.status` (and later `User.role`) |
+| Composite uniqueness | No struct-level `#[unique(a, b)]` for models; a composite key `#[key(provider, subject)]` gives the same guarantee and a `get_by_provider_and_subject` lookup | `user_identities` |
+| Relations | `#[belongs_to(key = owner_id, references = id)]` + `#[has_many(pair = owner)]` when the relation is not named after the model | `Task.owner` |
+| Scoped, ordered queries | `Task::filter_by_owner_id(id).order_by(Task::fields().created_at().desc())`, `Task::all()` | `visible_to` |
+| Not found | `get_by_*` returns an error with `is_record_not_found()` | 404 mapping |
+| Transactions | `db.transaction()`; rolled back on drop, `commit()` to keep | Refresh-token rotation |
+| Raw SQL | `toasty::sql::statement(..).bind(..)` returns affected rows; `toasty::sql::query` returns dynamic rows; PostgreSQL placeholders `$1` | Conditional updates, constraints |
+| CHECK constraints | Not modeled by Toasty. Added with SQL, they are enforced | Hand-edited migrations |
+| Foreign keys, column defaults | **Not generated.** Toasty emits neither `REFERENCES` nor `DEFAULT` | Hand-edited migrations |
+| Constraint violations | Unique / CHECK violations surface as a generic driver error (`db error: ERROR: duplicate key ...`); there is no typed "unique violation" | Check for conflicts before inserting, treat the error as a fallback 500 / 409 |
+
+### Migrations
+
+- `packages/api/db/` holds `history.toml`, `migrations/NNNN_<name>.sql`, and `snapshots/NNNN_snapshot.toml`. Commit all three.
+- Workflow after changing a model (or adding one to `db::models()`):
+  1. `docker compose run --rm web make migration NAME=<name>` (`cargo run -p api --bin toasty -- migration generate --name <name>`). It diffs `db::models()` against the latest snapshot (no database changes) and writes the next migration, snapshot, and history entry. It asks interactively when a drop + add could be a rename.
+  2. Append what Toasty does not generate (CHECK constraints, foreign keys, extra indexes) to the new SQL file, each statement after a `-- #[toasty::breakpoint]` line. Keep CHECK constraints in sync with `packages/api/src/tasks/validation.rs`.
+  3. Restart the web server (`docker compose restart web`; dx may not notice a change that is only in `db/`): `db::migrate` applies pending migrations on startup.
+- Checksums are off (Toasty's default), so editing the generated SQL is allowed. Never edit a migration that has already been applied anywhere; generate a new one.
+- `db::MIGRATIONS` embeds the directory at compile time (`toasty::embed_migrations!("db")`). `MigrationSet::apply` records IDs in `__toasty_migrations` and runs each migration in its own transaction.
+- `0000_create_tasks.sql` adds `tasks_title_length` (1–200 characters), `tasks_description_length` (≤ 2000), `tasks_status`, `tasks_priority`, and `index_tasks_by_created_at` (list order) by hand.
+- Reset the development database by removing the `postgres_data` volume (README). Avoid `docker compose down -v`: it also deletes the cargo caches.
+- Gotcha: table order in generated SQL is not stable between runs. It does not matter for a migration generated once, but do not diff regenerated output.
+- Gotcha: `push_schema` fails when the tables exist. The capability tests drop their own prefixed tables first, because the `postgres-test` container outlives a test run while it is up.
 
 ## Data loading and rendering
 
@@ -81,5 +143,5 @@ packages/
 ## Known behavior to revisit
 
 - Unknown page paths render "Page not found" with HTTP status 200 (server rendering does not set 404 yet).
-- Responses from the Dioxus server, including `/api/*`, carry `access-control-allow-origin: *`. Phase 2 finds where it comes from and decides whether to keep it.
+- `access-control-allow-origin: *` on responses through port 3008 comes from dx's development proxy, not from the app: the app server behind it (and the API's own router) sets no CORS headers. Nothing to change; a production build served without dx sends none.
 - The wasm build pulls in `axum` and `tokio` (with `rt`) through `dioxus-fullstack` itself, not through this workspace's crates. Server-only crates of this workspace (`api`, Toasty) must stay out of the wasm dependency tree: check with `cargo tree -p web --features web --target wasm32-unknown-unknown`.

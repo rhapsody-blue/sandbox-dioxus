@@ -24,6 +24,11 @@ RUN rustup component add rustfmt clippy && \
 RUN cargo install dioxus-cli --version "${DX_VERSION}" --locked --root /usr/local && \
     rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
 
+# The Dioxus server serves static files from a `public` directory next to its
+# executable, or from DIOXUS_PUBLIC_PATH. The merged-router tests in `web` run
+# outside dx, so the `test` service points them at this empty directory.
+RUN mkdir -p /opt/dioxus-test-public
+
 WORKDIR /app
 
 EXPOSE 3008

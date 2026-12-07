@@ -36,11 +36,29 @@ services:
       - "false"
       - --interactive
       - "false"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sandbox_dioxus_development
     ports:
       - "3008:3008"
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Integration tests against throwaway databases on postgres-test:
+  # `docker compose --profile test run --rm test [cargo test args]`.
+  test:
+    <<: *dev
+    entrypoint: ["cargo", "test"]
+    # The `server` feature of `web` builds the merged-router tests.
+    command: ["--workspace", "--features", "web/server"]
+    environment:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@postgres-test:5432/sandbox_dioxus_test
+      # See Dockerfile.dev: the Dioxus server needs a public directory.
+      DIOXUS_PUBLIC_PATH: /opt/dioxus-test-public
+    depends_on:
+      postgres-test:
+        condition: service_healthy
+    profiles: ["test"]
 
   postgres:
     image: postgres:17-alpine

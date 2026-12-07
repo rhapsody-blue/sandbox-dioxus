@@ -17,7 +17,7 @@ docker compose up --build
 | URL | What |
 | --- | --- |
 | <http://localhost:3008> | Web app (`dx serve`; rebuilds and hot-reloads on source changes) |
-| <http://localhost:3008/api/health> | JSON API, served by the same server |
+| <http://localhost:3008/api/tasks> | JSON API (`/api/health`, `/api/tasks`), served by the same server |
 | <http://localhost:8084> | Swagger UI for `openapi/openapi.yaml` ("Try it out" goes through its own `/api` proxy) |
 | `localhost:5439` | PostgreSQL (`postgres` / `postgres`, database `sandbox_dioxus_development`) |
 
@@ -33,6 +33,30 @@ docker compose run --rm --no-deps web make check-targets
 
 ```sh
 docker compose run --rm --no-deps web make fmt
+```
+
+Sample data (three tasks; running it again skips the ones that exist):
+
+```sh
+docker compose run --rm web make seed
+```
+
+Tests (starts a throwaway PostgreSQL on tmpfs; stop it afterwards with `docker compose --profile test down`):
+
+```sh
+docker compose --profile test run --rm test
+```
+
+After changing a Toasty model, generate a migration, review the SQL in `packages/api/db/migrations/`, then restart `web` to apply it (details in `AGENTS.md`):
+
+```sh
+docker compose run --rm web make migration NAME=add_something
+```
+
+The API can also run alone, without the pages, on port 3009 inside the container:
+
+```sh
+docker compose run --rm web make api
 ```
 
 ## Ports

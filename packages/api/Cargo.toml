@@ -1,0 +1,31 @@
+# Copied from sandbox-swift-axum (commit ab192b3, `api/`). Dependencies moved to
+# the workspace; see AGENTS.md for what changed.
+[package]
+name = "api"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "api"
+
+[dependencies]
+anyhow = { workspace = true }
+axum = { workspace = true }
+jiff = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toasty = { workspace = true }
+toasty-cli = { workspace = true }
+tokio = { workspace = true }
+tower-http = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+http-body-util = { workspace = true }
+tower = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[lints]
+workspace = true
