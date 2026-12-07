@@ -24,7 +24,7 @@ Where things come from:
 | 1 | `docs/ios.md`: why the iOS app was set aside with the current versions | Done |
 | 2 | Copy the `api` crate from `sandbox-swift-axum` and serve it from the Dioxus server | Done |
 | 3 | CRUD screens (`shared`, `client`, `ui`) and tests | Done |
-| 4 | Quality checks (fmt, clippy for native and wasm, dependency audit), release build, docs | |
+| 4 | Quality checks (fmt, clippy for native and wasm, dependency audit), release build, docs | Done |
 | 5 (later) | Authentication (from `sandbox-swift-axum` commit `03654e6`) | |
 
 Out of scope: the iOS app (see [docs/ios.md](docs/ios.md): Dioxus 0.7 mobile crashes at launch with the iOS 27 SDK) and other mobile or desktop builds, Dioxus server functions, E2E tests, Git hooks, Dev Container, production Dockerfile and deployment, CI, `priority` / `dueDate` UI, paging and search.
@@ -35,18 +35,25 @@ Out of scope: the iOS app (see [docs/ios.md](docs/ios.md): Dioxus 0.7 mobile cra
 - `Dockerfile.dev` (image `sandbox-dioxus-dev`, shared by the Compose services that build Rust): `rust:1.100.1-trixie` plus `rustfmt`, `clippy`, the `wasm32-unknown-unknown` target, and `dioxus-cli` installed with `cargo install --locked` into `/usr/local` (outside `CARGO_HOME`, which the registry volumes shadow).
   - trixie, not bookworm: the `wasm-bindgen` binary that dx downloads needs glibc 2.38 or newer (bookworm has 2.36).
   - `DX_VERSION` must equal the `dioxus` crate version (`=0.7.10` in `Cargo.toml`). dx 0.7.11 exists, but with the 0.7.10 crates it prints "dx and dioxus versions are incompatible" as an error on every run. dx also prints "A new dx version is available"; ignore it rather than running `dx self-update`.
+  - The Tailwind CLI (`/usr/local/bin/tailwindcss`, v4.1.5: the version dx 0.7.10 downloads, checked against the release's SHA-256 sums) for `make css`. Upgrade it together with dx.
+  - `cargo-deny` (`CARGO_DENY_VERSION`) for `make audit`.
 - Compose services:
   - `web`: `dx serve --package web --platform web --addr 0.0.0.0 --port 3008`. dx builds the server binary and the wasm client, serves both on port 3008 (its dev server proxies to the app server inside the container), and rebuilds or hot-reloads on file changes. File watching works through the macOS bind mount.
   - `postgres`: PostgreSQL 17, host port 5439, database `sandbox_dioxus_development` (`DATABASE_URL` of `web`). The server applies pending migrations at startup.
   - `postgres-test` (profile `test`): throwaway database server on tmpfs, no host port (tests run in a container).
-  - `test` (profile `test`): `cargo test --workspace --features web/server` against `postgres-test` (`TEST_DATABASE_URL`). Extra arguments replace the default ones, e.g. `docker compose --profile test run --rm test -p api`.
+  - `test` (profile `test`): runs `make` targets against `postgres-test` (`TEST_DATABASE_URL`): `make test` by default (`docker compose --profile test run --rm test`), `make check` with `... run --rm test check`, one crate with `... run --rm test test ARGS="-p api"`.
     - `DIOXUS_PUBLIC_PATH=/opt/dioxus-test-public`: the Dioxus server reads its static files from a `public` directory next to the executable (where dx puts the bundle) or from this variable, and panics when the directory is missing. Tests run outside dx, so `Dockerfile.dev` creates this empty directory for them.
   - `openapi`: Swagger UI on host port 8084. Its nginx template (`docker/openapi.conf.template`, from `sandbox-swift-axum`) proxies `/api/` to `web:3008`. The `openapi/` directory is mounted, not the file, so an editor replacing `openapi.yaml` is picked up.
 - Named volumes: `cargo_registry`, `cargo_git`, `target` (`/app/target`; keeps build output out of the slow bind mount), `dx_tools` (`/root/.local/share/.dx`: the wasm-bindgen, esbuild, and Tailwind CLI binaries dx downloads on first use), `postgres_data`.
-- `Makefile`: commands that run inside the container (`docker compose run --rm --no-deps web make <target>`; drop `--no-deps` for the targets that need the database):
-  - `check-targets`: cargo check for the native crates, the server build, and the wasm client.
-  - `fmt`: `cargo fmt` + `dx fmt`.
-  - `test`: what the `test` service runs (needs `TEST_DATABASE_URL`).
+- `Makefile`: commands that run inside the container (`docker compose run --rm --no-deps web make <target>`; drop `--no-deps` for the targets that need the development database; `test` and `check` run in the `test` service):
+  - `check`: `css`, `fmt-check`, `lint`, `test`, `audit`, in that order (see Quality checks).
+  - `css`: generates `packages/web/assets/tailwind.css` with the Tailwind CLI.
+  - `fmt` / `fmt-check`: `cargo fmt` + `dx fmt` (RSX), or their `--check` form.
+  - `lint`: clippy with `-D warnings`, natively for the workspace with all targets and `web/server`, and for `web` on wasm32.
+  - `audit`: `cargo deny check` (`deny.toml`).
+  - `check-targets`: cargo check for the native crates, the server build, and the wasm client (quicker than `lint`).
+  - `test`: `cargo test --workspace --features web/server`, or `ARGS` instead.
+  - `bundle`: the release build (see Release build).
   - `api`: the API alone (`cargo run -p api`, port 3009, no pages); useful to check that the crate still works on its own.
   - `seed`: the sample tasks (`api/src/bin/seed.rs`; skips titles that exist).
   - `migration NAME=<name>`: Toasty's migration generator (see Migrations).
@@ -160,7 +167,33 @@ Toasty (`=0.11.0`, features `postgresql`, `migration`, `jiff`) is the ORM. It is
 
 - Tailwind CSS v4 through dx: dx finds `packages/web/tailwind.css`, runs the Tailwind CLI (downloaded on first use), and writes `packages/web/assets/tailwind.css` (git-ignored), which `web` links with `asset!`.
 - `packages/web/tailwind.css` imports Tailwind and `packages/ui/assets/theme.css` (the theme tokens of `sandbox-go-nuxtjs`), and scans `../ui/src` as well as its own sources.
-- `asset!` checks at compile time that the file exists, so `cargo check` needs the generated CSS. `dx serve` creates it; a fresh checkout must run `dx serve` (or the Tailwind CLI) before `make check-targets`. Phase 4 decides how `make check` handles this.
+- `asset!` checks at compile time that the file exists, so every build needs the generated CSS. `dx serve` and `dx bundle` create it; the `make` targets that compile (`check-targets`, `lint`, `test`) run `make css` first, so they work on a fresh checkout without dx. The file stays git-ignored: it is a build output.
+
+## Quality checks
+
+`docker compose --profile test run --rm test check` is the full gate (what CI would run; there is no CI in this sandbox):
+
+1. `css`: generate the Tailwind output (needed to compile).
+2. `fmt-check`: `cargo fmt --all --check` and `dx fmt --check`.
+3. `lint`: clippy with `-D warnings`. The workspace lints (`Cargo.toml`) are `unsafe_code = "forbid"` and `clippy::all = "warn"`, so `-D warnings` makes clippy findings fail. The wasm pass catches code that only compiles for the browser (`#[cfg(target_arch = "wasm32")]` in `web`).
+4. `test`: all tests (see Tests).
+5. `audit`: cargo-deny with `deny.toml`:
+   - `advisories`: RustSec vulnerabilities and unsound crates fail; unmaintained crates are reported for direct dependencies only. Fetches the advisory database, so it needs network access.
+   - `licenses`: an allow list of the permissive licenses in the tree (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0 for webpki-roots, ...). Check a new license before adding it. The workspace crates are private and unlicensed.
+   - `bans`: no wildcard version requirements (path dependencies excepted). Duplicate versions are allowed: Dioxus, axum, Toasty, and the copied API pull in several versions of some crates (e.g. tower-http 0.6 and 0.7), which this workspace cannot unify.
+   - `sources`: crates.io only.
+
+## Release build
+
+- `make bundle` runs `dx bundle --package web --platform web --release --out-dir target/bundle`: the server binary (`target/bundle/server`, about 25 MB) and `target/bundle/public/` (`index.html` and hashed assets; the wasm is about 2.6 MB after `wasm-opt`, which dx downloads on first use). The make target clears `target/bundle` first, since dx does not remove the assets of earlier bundles.
+- The server serves `public/` from the binary's directory (or `DIOXUS_PUBLIC_PATH`), listens on `IP`:`PORT` (default `127.0.0.1:8080`), and needs `DATABASE_URL`. It applies migrations at startup like the dev server. Checked in Phase 4: hydration, navigation, the confirmation dialog, `/api`, the 404 page, and the security headers work, and there is no CORS header (that comes from dx's dev proxy only).
+- No production Dockerfile or deployment (out of scope).
+
+## Security headers
+
+- `web/src/server.rs` adds to every response (pages, assets, API), unless already set: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, and `Content-Security-Policy: base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'`. The `web` tests check them on a page, an API route, and both 404s.
+- The CSP has no `script-src` / `style-src` (known limitation). The Dioxus client needs inline scripts (the hydration data and the wasm loader in the HTML), `eval` (`document::eval`, used by the confirmation dialog), and WebAssembly compilation (`'wasm-unsafe-eval'`). The dev server also injects hot-reload code. A `script-src` that allows all of that protects little; a nonce-based policy would need support from the Dioxus server.
+- No HSTS: the app is served over plain HTTP here. Add it at the TLS terminator when deploying.
 
 ## Known behavior to revisit
 

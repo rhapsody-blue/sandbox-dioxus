@@ -6395,6 +6395,7 @@ dependencies = [
  "http-body-util",
  "tokio",
  "tower",
+ "tower-http 0.7.1",
  "ui",
  "web-sys",
 ]

@@ -15,6 +15,7 @@ ui = { workspace = true }
 anyhow = { workspace = true, optional = true }
 api = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
+tower-http = { workspace = true, optional = true, features = ["set-header"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { workspace = true }
@@ -27,7 +28,7 @@ tower = { workspace = true }
 [features]
 default = []
 web = ["dioxus/web"]
-server = ["dioxus/server", "ui/server", "dep:anyhow", "dep:api", "dep:axum"]
+server = ["dioxus/server", "ui/server", "dep:anyhow", "dep:api", "dep:axum", "dep:tower-http"]
 
 [lints]
 workspace = true

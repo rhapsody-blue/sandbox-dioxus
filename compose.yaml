@@ -48,9 +48,11 @@ services:
   # `docker compose --profile test run --rm test [cargo test args]`.
   test:
     <<: *dev
-    entrypoint: ["cargo", "test"]
-    # The `server` feature of `web` builds the merged-router tests.
-    command: ["--workspace", "--features", "web/server"]
+    # Runs Makefile targets that need the test database: `make test` by
+    # default, `make check` with `run --rm test check`, a subset of the tests
+    # with `run --rm test test ARGS="-p ui"`.
+    entrypoint: ["make"]
+    command: ["test"]
     environment:
       TEST_DATABASE_URL: postgresql://postgres:postgres@postgres-test:5432/sandbox_dioxus_test
       # See Dockerfile.dev: the Dioxus server needs a public directory.

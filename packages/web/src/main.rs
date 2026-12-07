@@ -12,9 +12,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 fn main() {
     #[cfg(feature = "server")]
-    dioxus::serve(
-        || async move { Ok(dioxus::server::router(App).merge(server::api_router().await?)) },
-    );
+    dioxus::serve(server::app);
 
     #[cfg(not(feature = "server"))]
     dioxus::launch(App);

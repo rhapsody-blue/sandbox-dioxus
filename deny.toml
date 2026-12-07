@@ -1,0 +1,47 @@
+# cargo-deny configuration (`make audit`). See AGENTS.md ("Quality checks").
+
+[graph]
+# Check every target the app is built for: the server and the wasm client.
+targets = ["aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "wasm32-unknown-unknown"]
+
+[advisories]
+# RustSec advisories: vulnerabilities and unsound crates fail; unmaintained
+# crates are reported for direct dependencies of the workspace only.
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# Permissive licenses only (the dependency tree of Dioxus, axum, Toasty, and
+# reqwest). Add a license here only after checking it.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0", # webpki-roots (Mozilla's CA list)
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace crates are `publish = false` and have no license field.
+ignore = true
+
+[bans]
+# Dioxus, axum, Toasty, and the copied API pull in several versions of some
+# crates (e.g. tower-http 0.6 through Dioxus, 0.7 in `api`). They cannot be
+# unified from here, and listing them would bury the real findings.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
