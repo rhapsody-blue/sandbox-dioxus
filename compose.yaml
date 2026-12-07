@@ -1,0 +1,99 @@
+name: sandbox-dioxus
+
+x-dev: &dev
+  build:
+    context: .
+    dockerfile: Dockerfile.dev
+  # `web` and `test` share one image: rebuilding either updates both.
+  image: sandbox-dioxus-dev
+  working_dir: /app
+  volumes:
+    - .:/app
+    # Crates, build output, and dx's downloaded tools stay out of the bind
+    # mount (faster on macOS, and no host-side `target/`).
+    - cargo_registry:/usr/local/cargo/registry
+    - cargo_git:/usr/local/cargo/git
+    - target:/app/target
+    - dx_tools:/root/.local/share/.dx
+
+services:
+  # `dx serve`: builds the server and the wasm client, serves the pages and the
+  # JSON API on one origin, and rebuilds / hot-reloads on source changes.
+  web:
+    <<: *dev
+    command:
+      - dx
+      - serve
+      - --package
+      - web
+      - --platform
+      - web
+      - --addr
+      - 0.0.0.0
+      - --port
+      - "3008"
+      - --open
+      - "false"
+      - --interactive
+      - "false"
+    ports:
+      - "3008:3008"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sandbox_dioxus_development
+    ports:
+      - "5439:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # Name the database: pg_isready defaults to one named after the user.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sandbox_dioxus_development"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  # Throwaway database server for integration tests (tmpfs, no host port).
+  postgres-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sandbox_dioxus_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sandbox_dioxus_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    profiles: ["test"]
+
+  # Swagger UI for openapi/openapi.yaml; proxies /api/ to the web server so
+  # "Try it out" works. The directory is mounted, not the file, so an editor
+  # replacing openapi.yaml is picked up.
+  openapi:
+    image: swaggerapi/swagger-ui:v5.32.0
+    environment:
+      SWAGGER_JSON: /app/openapi/openapi.yaml
+    ports:
+      - "8084:8080"
+    volumes:
+      - ./openapi:/app/openapi:ro
+      - ./docker/openapi.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      web:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  cargo_registry:
+  cargo_git:
+  target:
+  dx_tools:

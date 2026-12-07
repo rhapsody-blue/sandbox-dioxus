@@ -1,0 +1,29 @@
+# syntax=docker/dockerfile:1
+
+# Development image for the `web` and `test` Compose services. Rust, the wasm
+# target, and the Dioxus CLI live in the image; crates, build output, and the
+# tools dx downloads (wasm-bindgen, esbuild, Tailwind) live in named volumes
+# (see compose.yaml).
+
+# trixie, not bookworm: the wasm-bindgen binary that dx downloads needs glibc 2.38+.
+ARG RUST_VERSION=1.100.1
+FROM docker.io/library/rust:${RUST_VERSION}-trixie
+
+# Keep DX_VERSION equal to the `dioxus` version in Cargo.toml: dx reports a
+# mismatch as an error on every run.
+ARG DX_VERSION=0.7.10
+
+# The bind-mounted repository is owned by the host user, so mark it as safe for
+# the root user in the container.
+RUN git config --system --add safe.directory /app
+
+RUN rustup component add rustfmt clippy && \
+    rustup target add wasm32-unknown-unknown
+
+# Install dx outside CARGO_HOME, which is shadowed by the registry volumes.
+RUN cargo install dioxus-cli --version "${DX_VERSION}" --locked --root /usr/local && \
+    rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
+WORKDIR /app
+
+EXPOSE 3008

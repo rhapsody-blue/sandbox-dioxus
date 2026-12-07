@@ -1,0 +1,27 @@
+[package]
+name = "web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+client = { workspace = true }
+dioxus = { workspace = true, features = ["router", "fullstack"] }
+ui = { workspace = true }
+
+# Server-only dependencies (the `server` feature builds the native server binary).
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { workspace = true }
+
+[features]
+default = []
+web = ["dioxus/web"]
+server = ["dioxus/server", "ui/server", "dep:axum", "dep:tokio", "dep:serde_json"]
+
+[lints]
+workspace = true

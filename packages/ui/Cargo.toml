@@ -1,0 +1,18 @@
+[package]
+name = "ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+client = { workspace = true }
+dioxus = { workspace = true, features = ["router"] }
+shared = { workspace = true }
+
+[features]
+default = []
+server = ["dioxus/server"]
+
+[lints]
+workspace = true

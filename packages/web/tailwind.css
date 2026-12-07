@@ -1,0 +1,6 @@
+@import "tailwindcss";
+@import "../ui/assets/theme.css";
+
+/* The shared UI lives in the ui crate; scan it as well as this crate. */
+@source "../ui/src";
+@source "./src";
