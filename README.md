@@ -2,7 +2,7 @@
 
 A task management demo built with [Dioxus](https://dioxuslabs.com) 0.7 fullstack: one Rust workspace serves the web pages (server-side rendered, then hydrated by a wasm client) and a public JSON API under `/api` from the same origin.
 
-Work in progress (see the roadmap in `AGENTS.md`). An iOS build was tried and set aside; the reasons will be written up in `docs/ios.md`.
+Work in progress (see the roadmap in `AGENTS.md`). An iOS build was tried and set aside: with Dioxus 0.7 and the iOS 27 SDK the app crashes at launch. See [docs/ios.md](docs/ios.md) for the details and the options.
 
 ## Requirements
 
