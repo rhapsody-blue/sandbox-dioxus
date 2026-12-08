@@ -21,13 +21,13 @@ Where things come from:
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 0 | Workspace scaffold, Docker dev environment, layout shell, placeholder `/api/health`, capability checks | Done |
-| 1 | `docs/ios.md`: why the iOS app was set aside with the current versions | Done |
+| 1 | Why the iOS app was set aside with the current versions (now `packages/mobile/AGENTS.md`) | Done |
 | 2 | Copy the `api` crate from `sandbox-swift-axum` and serve it from the Dioxus server | Done |
 | 3 | CRUD screens (`shared`, `client`, `ui`) and tests | Done |
 | 4 | Quality checks (fmt, clippy for native and wasm, dependency audit), release build, docs | Done |
 | 5 (later) | Authentication (from `sandbox-swift-axum` commit `03654e6`) | |
 
-Out of scope: the iOS app (see [docs/ios.md](docs/ios.md): Dioxus 0.7 mobile crashes at launch with the iOS 27 SDK) and other mobile or desktop builds, Dioxus server functions, E2E tests, Git hooks, Dev Container, production Dockerfile and deployment, CI, `priority` / `dueDate` UI, paging and search.
+Out of scope: the iOS app (see [packages/mobile/AGENTS.md](packages/mobile/AGENTS.md): Dioxus 0.7 mobile crashes at launch with the iOS 27 SDK; the directory holds only those notes, no crate) and other mobile or desktop builds, Dioxus server functions, E2E tests, Git hooks, Dev Container, production Dockerfile and deployment, CI, `priority` / `dueDate` UI, paging and search.
 
 ## Runtime and dependencies
 
@@ -67,6 +67,7 @@ packages/
   client   reqwest-based typed client for /api (fetch in the browser), ApiError
   ui       routes, layout, pages, components, confirmation dialog, Tailwind class sets
   web      the Dioxus fullstack app: launches the wasm client, or (feature `server`) serves the pages plus the API router
+  mobile   no crate: AGENTS.md / CLAUDE.md on the iOS app that was set aside
   test-server  test helper (dev-dependency of client and ui): the api router on a random port with a fresh database
 ```
 

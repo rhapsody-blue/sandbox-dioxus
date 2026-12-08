@@ -2,7 +2,7 @@
 
 A task management demo built with [Dioxus](https://dioxuslabs.com) 0.7 fullstack: one Rust workspace serves the web pages (server-side rendered, then hydrated by a wasm client) and a public JSON API under `/api` from the same origin.
 
-Screens: task list, create, detail, edit, and delete with a confirmation dialog (the same features as the other task sandboxes). An iOS build was tried and set aside: with Dioxus 0.7 and the iOS 27 SDK the app crashes at launch. See [docs/ios.md](docs/ios.md) for the details and the options. How the code is organized, and why, is in [AGENTS.md](AGENTS.md).
+Screens: task list, create, detail, edit, and delete with a confirmation dialog (the same features as the other task sandboxes). An iOS build was tried and set aside: with Dioxus 0.7 and the iOS 27 SDK the app crashes at launch. See [packages/mobile/AGENTS.md](packages/mobile/AGENTS.md) for the details, the options, and how to pick it up again. How the code is organized, and why, is in [AGENTS.md](AGENTS.md).
 
 ## Requirements
 
