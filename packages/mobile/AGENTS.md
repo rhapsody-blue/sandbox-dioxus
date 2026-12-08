@@ -7,6 +7,8 @@ Until the blocker below is gone:
 - Do not add a `mobile` crate or iOS targets to the workspace, `Makefile`, or `compose.yaml`.
 - Keep `ui`, `client`, and `shared` free of web-only APIs where a native alternative is cheap, so they stay usable from a future `mobile` crate.
 
+The problems below describe the state on the date below. When `packages/mobile` is worked on next and a problem turns out to be solved (for example, a stable Dioxus release launches on the current iOS SDK), delete or update what this file says about it; no need to keep it for history. The Git history keeps the original.
+
 Written on 2026-12-07. Versions at the time:
 
 | Component | Version |
